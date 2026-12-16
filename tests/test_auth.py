@@ -131,6 +131,8 @@ async def test_google_login_creates_and_links(client: httpx.AsyncClient, monkeyp
 
 async def test_security_headers(client: httpx.AsyncClient) -> None:
     r = await client.get("/health")
-    assert r.json()["status"] == "ok" and r.json()["db"] == "ok"
+    assert r.json() == {"status": "ok"}
+    db = await client.get("/health/db")
+    assert db.json()["status"] == "ok" and db.json()["db"] == "ok"
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["x-frame-options"] == "DENY"

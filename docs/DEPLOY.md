@@ -42,8 +42,10 @@ O esquema do banco é criado pelas migrations (Alembic), que rodam sozinhas toda
    | `VAPID_*`, `GOOGLE_CLIENT_ID` | opcionais |
 
 3. **Apply / Deploy**. O primeiro build leva alguns minutos.
-4. Quando ficar *Live*, abra `https://SEU-SERVICO.onrender.com/health`. Deve responder `{"status":"ok","db":"ok"}`.
+4. Quando ficar *Live*, abra `https://SEU-SERVICO.onrender.com/health/db`. Deve responder `{"status":"ok","db":"ok"}`.
    Se `db` vier `unavailable`, a `DATABASE_URL` está errada (veja a seção de problemas).
+   O `/health` (usado pela checagem do Render e pelo ping) responde só `{"status":"ok"}` e não toca no banco,
+   para o Neon poder suspender quando ninguém usa o app.
 5. Anote a URL do serviço. No plano gratuito a API **hiberna** após ~15 min sem uso; a primeira chamada demora ~1 min.
    O ping do passo 5 reduz isso, e o app já abre do cache sem esperar a API.
 
@@ -75,7 +77,7 @@ os lembretes a cada 15 min. Teste uma vez em **Actions → Jobs agendados → Ru
 
 ## 6. Conferências depois do deploy
 
-- [ ] `https://API/health` → `ok` e `db: ok`.
+- [ ] `https://API/health` → `{"status":"ok"}` e `https://API/health/db` → `db: ok`.
 - [ ] `https://API/liturgia/hoje` devolve a liturgia (tempo, cor e leituras).
 - [ ] Abra o front, **crie a conta com o e-mail de `MANAGER_EMAILS`** e confira que **Mais → Painel do gestor** aparece.
 - [ ] No painel, cadastre as orações do terço com os identificadores exatos (`sinal-da-cruz`, `credo`, `pai-nosso`, `ave-maria`,
@@ -87,7 +89,7 @@ os lembretes a cada 15 min. Teste uma vez em **Actions → Jobs agendados → Ru
 
 | Sintoma | Causa e solução |
 |---|---|
-| `/health` mostra `db: unavailable` | `DATABASE_URL` errada ou sem pooler. Copie de novo do Neon; não remova `sslmode=require` |
+| `/health/db` mostra `db: unavailable` | `DATABASE_URL` errada ou sem pooler. Copie de novo do Neon; não remova `sslmode=require` |
 | API não sobe em `prod` | `JWT_SECRET` ausente ou com menos de 32 caracteres |
 | Primeira chamada demora muito / 502 | API hibernada (plano gratuito) ou banco do Neon acordando; tente de novo em ~1 min |
 | Login "funciona" mas some ao recarregar | O front não está usando o *rewrite* `/api` (cookies entre domínios). Confira o `vercel.json` |

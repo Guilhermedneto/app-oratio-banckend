@@ -37,7 +37,12 @@ def create_app() -> FastAPI:
 
     @app.get("/health", tags=["health"])
     async def health() -> dict[str, str]:
-        """Aquecimento: também acorda a conexão com o banco (Neon suspende quando ocioso)."""
+        """Checagem do Render: não toca no banco, para o Neon poder suspender quando ocioso."""
+        return {"status": "ok"}
+
+    @app.get("/health/db", tags=["health"])
+    async def health_db() -> dict[str, str]:
+        """Aquecimento: acorda a conexão com o banco (Neon suspende quando ocioso)."""
         db = "ok"
         try:
             async with SessionLocal() as s:

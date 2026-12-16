@@ -173,7 +173,8 @@ Regras: chaves e restrições no banco; índices em `readings(date)`, `rosary_lo
 
 | Método e rota | Auth | Função |
 |---|---|---|
-| `GET /health` | não | status e aquecimento |
+| `GET /health` | não | status (não toca no banco) |
+| `GET /health/db` | não | aquecimento: acorda a conexão com o banco |
 | `POST /auth/register`, `/login`, `/refresh`, `/logout`, `/google` | não | sessão |
 | `GET /me` | sim | perfil e preferências |
 | `PATCH /me/settings` | sim | atualizar preferências |

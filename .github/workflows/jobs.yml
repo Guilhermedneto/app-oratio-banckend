@@ -5,7 +5,7 @@ name: Jobs agendados
 on:
   schedule:
     - cron: "0 8 * * *"      # 05:00 em Brasília: pré-carrega 14 dias de liturgia
-    - cron: "*/15 * * * *"   # lembretes de oração (Web Push)
+    # lembretes (Web Push): pausado em 17/12/2026, acordava o Neon a cada 15 min; roda só pelo Run workflow
     - cron: "*/10 * * * *"   # ping em /health, para a API do plano gratuito não hibernar
   workflow_dispatch:
 

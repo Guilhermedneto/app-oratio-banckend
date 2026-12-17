@@ -68,12 +68,13 @@ Se usar domínio próprio, coloque os dois separados por vírgula.
 
 No repositório do back, em **Settings → Secrets and variables → Actions**:
 
-- **Secrets**: `DATABASE_URL` (a do Neon), `JWT_SECRET` (a mesma do Render), `LITURGY_SOURCES` (`railway`, opcional),
-  `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (se usar push).
-- **Variables**: `API_URL` = a URL do Render (liga o ping a cada 10 min contra a hibernação).
+- **Secrets**: `DATABASE_URL` (a do Neon), `JWT_SECRET` (a mesma do Render), `LITURGY_SOURCES` (`railway`, opcional).
+- **Variables**: `API_URL` = a URL do Render (liga o ping a cada 10 min contra a hibernação e os lembretes).
 
 O workflow [jobs.yml](../.github/workflows/jobs.yml) pré-carrega 14 dias de liturgia todo dia às 05:00 (Brasília) e envia
-os lembretes a cada 15 min. Teste uma vez em **Actions → Jobs agendados → Run workflow**.
+os lembretes a cada 15 min. Os lembretes não usam o banco direto: o job chama `POST /internal/lembretes` na API
+(com um token assinado pelo `JWT_SECRET`), e a API, que tem as chaves `VAPID_*`, guarda em memória quem tem lembrete e
+só acorda o Neon quando alguém tem lembrete na hora. Teste uma vez em **Actions → Jobs agendados → Run workflow**.
 
 ## 6. Conferências depois do deploy
 
@@ -95,7 +96,7 @@ os lembretes a cada 15 min. Teste uma vez em **Actions → Jobs agendados → Ru
 | Login "funciona" mas some ao recarregar | O front não está usando o *rewrite* `/api` (cookies entre domínios). Confira o `vercel.json` |
 | Erro de CORS no navegador | `CORS_ORIGINS` não tem exatamente a URL do front |
 | Sem leituras do dia | A fonte pública pode estar fora do ar; o app mostra tempo, cor e celebração e avisa. Veja os logs |
-| Lembretes não chegam | Falta `VAPID_*`, o app não está instalado no iPhone, ou o workflow `jobs.yml` está desativado |
+| Lembretes não chegam | Falta `VAPID_*` no Render, `API_URL` no GitHub, `JWT_SECRET` diferente entre GitHub e Render, o app não está instalado no iPhone, ou o workflow `jobs.yml` está desativado |
 
 ## Direitos autorais
 

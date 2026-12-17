@@ -10,6 +10,7 @@ from app.models import UserSettings
 from app.repositories import personal as repo
 from app.repositories import users as users_repo
 from app.schemas.api import IntentionPatch, NovenaIn, SettingsPatch
+from app.services import push
 
 
 def compute_streak(dates_desc: list[date], today: date) -> int:
@@ -59,6 +60,7 @@ async def patch_settings(s: AsyncSession, user_id: uuid.UUID, patch: SettingsPat
     elif data.get("notify_time") is not None:
         row.notify_time = data["notify_time"].replace(second=0, microsecond=0, tzinfo=None)
     await s.commit()
+    push.invalidate()
     return row
 
 
@@ -135,3 +137,4 @@ async def delete_account(s: AsyncSession, user_id: uuid.UUID) -> None:
     await users_repo.revoke_all_refresh(s, user_id)
     await users_repo.delete_user(s, user_id)
     await s.commit()
+    push.invalidate()

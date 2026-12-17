@@ -1,11 +1,11 @@
 name: Jobs agendados
 # Substitui os Cron Jobs do Render (pagos). Segredos necessários em Settings > Secrets and variables > Actions:
-#   DATABASE_URL (a mesma do Neon), LITURGY_SOURCES (opcional), VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT
-# Variável (não segredo): API_URL, ex.: https://oratio-api.onrender.com (para o ping que acorda a API).
+#   DATABASE_URL (a mesma do Neon), JWT_SECRET (o mesmo do Render), LITURGY_SOURCES (opcional)
+# Variável (não segredo): API_URL, ex.: https://oratio-api.onrender.com (ping que acorda a API e lembretes).
 on:
   schedule:
     - cron: "0 8 * * *"      # 05:00 em Brasília: pré-carrega 14 dias de liturgia
-    # lembretes (Web Push): pausado em 17/12/2026, acordava o Neon a cada 15 min; roda só pelo Run workflow
+    - cron: "*/15 * * * *"   # lembretes (Web Push): chama a API, que só acorda o banco se houver lembrete na hora
     - cron: "*/10 * * * *"   # ping em /health, para a API do plano gratuito não hibernar
   workflow_dispatch:
 
@@ -33,14 +33,12 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip }
       - run: pip install .
+      # não usa o banco: pede à API (que tem as chaves VAPID) para enviar os lembretes devidos
       - run: python -m app.jobs.send_push
         env:
           ENV: prod
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          API_URL: ${{ vars.API_URL }}
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
-          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
-          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
-          VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
 
   keepalive:
     if: github.event.schedule == '*/10 * * * *' && vars.API_URL != ''

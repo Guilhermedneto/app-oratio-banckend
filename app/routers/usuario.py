@@ -24,6 +24,7 @@ from app.schemas.api import (
     UserOut,
 )
 from app.services import personal as svc
+from app.services import push as push_svc
 
 router = APIRouter(tags=["usuario"])
 
@@ -122,6 +123,7 @@ async def delete_intention(iid: uuid.UUID, user: CurrentUser, s: Session) -> Non
 async def subscribe(body: PushSubscribeIn, user: CurrentUser, s: Session) -> dict[str, bool]:
     await repo.upsert_subscription(s, user.id, body.endpoint, body.keys.p256dh, body.keys.auth)
     await s.commit()
+    push_svc.invalidate()
     return {"ok": True}
 
 
@@ -147,6 +149,7 @@ async def push_test(user: CurrentUser, s: Session) -> dict[str, int]:
         except Exception as exc:
             raise HTTPException(502, f"Falha ao enviar: {exc}") from exc
     await s.commit()
+    push_svc.invalidate()
     return {"sent": sent}
 
 
@@ -154,3 +157,4 @@ async def push_test(user: CurrentUser, s: Session) -> dict[str, int]:
 async def unsubscribe(endpoint: str, user: CurrentUser, s: Session) -> None:
     await repo.delete_subscription(s, user.id, endpoint)
     await s.commit()
+    push_svc.invalidate()

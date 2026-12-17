@@ -1,11 +1,19 @@
 import uuid
-from datetime import UTC, date, datetime
+from collections.abc import Collection
+from datetime import UTC, date, datetime, time
 
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Favorite, Intention, NovenaProgress, PushSubscription, RosaryLog
+from app.models import (
+    Favorite,
+    Intention,
+    NovenaProgress,
+    PushSubscription,
+    RosaryLog,
+    UserSettings,
+)
 
 # ---- novenas
 
@@ -160,3 +168,28 @@ async def delete_subscription_by_endpoint(s: AsyncSession, endpoint: str) -> Non
 async def list_subscriptions(s: AsyncSession, user_id: uuid.UUID) -> list[PushSubscription]:
     q = select(PushSubscription).where(PushSubscription.user_id == user_id)
     return list((await s.execute(q)).scalars())
+
+
+async def list_subscriptions_for(
+    s: AsyncSession, user_ids: Collection[uuid.UUID]
+) -> list[PushSubscription]:
+    q = select(PushSubscription).where(PushSubscription.user_id.in_(list(user_ids)))
+    return list((await s.execute(q)).scalars())
+
+
+async def list_reminder_slots(s: AsyncSession) -> list[tuple[uuid.UUID, time, str]]:
+    """Horário e fuso de quem tem lembrete e ao menos um aparelho assinado."""
+    q = (
+        select(UserSettings.user_id, UserSettings.notify_time, UserSettings.timezone)
+        .where(UserSettings.notify_time.is_not(None))
+        .where(
+            select(PushSubscription.endpoint)
+            .where(PushSubscription.user_id == UserSettings.user_id)
+            .exists()
+        )
+    )
+    out: list[tuple[uuid.UUID, time, str]] = []
+    for uid, t, tz in (await s.execute(q)).all():
+        if t is not None:
+            out.append((uid, t, tz))
+    return out

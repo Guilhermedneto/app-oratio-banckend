@@ -4,9 +4,11 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from app.core.security import create_job_token, decode_access_token
 from app.integrations.webpush import PushGone, Subscription
+from app.services import push
 from app.services.personal import compute_streak
-from app.services.push import is_due, send_due_reminders
+from app.services.push import is_due_between, run_reminders
 
 
 async def test_settings_patch(client: httpx.AsyncClient, auth: dict[str, str]) -> None:
@@ -149,14 +151,28 @@ class FakeSender:
         self.sent.append(sub)
 
 
-def test_is_due_respects_timezone() -> None:
+def test_is_due_between_respects_timezone() -> None:
     now = datetime(2026, 5, 10, 10, 5, tzinfo=UTC)  # 07:05 em São Paulo
-    assert is_due(7 * 60, "America/Sao_Paulo", now)
-    assert not is_due(8 * 60, "America/Sao_Paulo", now)
-    assert not is_due(7 * 60, "Europe/Lisbon", now)
+    since = now - timedelta(minutes=15)
+    assert is_due_between(7 * 60, "America/Sao_Paulo", since, now)
+    assert not is_due_between(8 * 60, "America/Sao_Paulo", since, now)
+    assert not is_due_between(7 * 60, "Europe/Lisbon", since, now)
+    # intervalo (since, now]: o minuto de since não conta, o de now conta
+    assert not is_due_between(7 * 60 + 5, "America/Sao_Paulo", now, now + timedelta(minutes=10))
+    assert is_due_between(7 * 60 + 5, "America/Sao_Paulo", since, now)
 
 
-async def test_send_due_reminders(client: httpx.AsyncClient, auth: dict[str, str]) -> None:
+class ExplodingSession:
+    """Falha se alguém tentar usar o banco."""
+
+    async def execute(self, *a, **k):  # type: ignore[no-untyped-def]
+        raise AssertionError("não devia consultar o banco")
+
+    async def commit(self) -> None:
+        raise AssertionError("não devia consultar o banco")
+
+
+async def test_run_reminders(client: httpx.AsyncClient, auth: dict[str, str]) -> None:
     from app.core.db import SessionLocal
 
     await client.patch("/me/settings", headers=auth, json={"notify_time": "07:00:00"})
@@ -165,15 +181,53 @@ async def test_send_due_reminders(client: httpx.AsyncClient, auth: dict[str, str
         headers=auth,
         json={"endpoint": "https://push.example/endpoint-1", "keys": {"p256dh": "k", "auth": "a"}},
     )
-    now = datetime(2026, 5, 10, 10, 3, tzinfo=UTC)
+    push.schedule.reset()
+    now = datetime(2026, 5, 10, 10, 3, tzinfo=UTC)  # 07:03 em São Paulo
     async with SessionLocal() as s:
         sender = FakeSender()
-        assert await send_due_reminders(s, sender, now) == 1
-        assert await send_due_reminders(s, sender, now.replace(hour=15)) == 0
-        gone = FakeSender(gone=True)
-        assert await send_due_reminders(s, gone, now) == 0
+        assert await run_reminders(s, sender, now) == 1
+        assert push.schedule.slots is not None and len(push.schedule.slots) == 1
+    # próxima execução: ninguém na hora, e o banco não é tocado
+    later = now + timedelta(minutes=15)
+    assert await run_reminders(ExplodingSession(), sender, later) == 0  # type: ignore[arg-type]
+    # agendador atrasou 40 min: o lembrete das 07:30 não se perde
+    await client.patch("/me/settings", headers=auth, json={"notify_time": "07:30:00"})
+    assert push.schedule.slots is None  # mudança de horário invalida a lista
     async with SessionLocal() as s:
-        assert await send_due_reminders(s, FakeSender(), now) == 0  # assinatura removida
+        assert await run_reminders(s, sender, later + timedelta(minutes=40)) == 1
+    # assinatura expirada é removida e a lista é recarregada depois
+    push.schedule.last_run = None
+    async with SessionLocal() as s:
+        assert await run_reminders(s, FakeSender(gone=True), later + timedelta(minutes=17)) == 0
+    assert push.schedule.slots is None
+    async with SessionLocal() as s:
+        assert await run_reminders(s, FakeSender(), later + timedelta(minutes=45)) == 0
+        assert push.schedule.slots == []
+
+
+async def test_run_reminders_without_reminders_skips_db() -> None:
+    push.schedule.reset()
+    push.schedule.slots = []
+    now = datetime(2026, 5, 10, 10, 3, tzinfo=UTC)
+    assert await run_reminders(ExplodingSession(), FakeSender(), now) == 0  # type: ignore[arg-type]
+
+
+async def test_reminders_endpoint_requires_job_token(
+    client: httpx.AsyncClient, auth: dict[str, str], push: object
+) -> None:
+    from app.services import push as push_svc
+
+    push_svc.schedule.reset()
+    assert (await client.post("/internal/lembretes")).status_code == 401
+    assert (await client.post("/internal/lembretes", headers=auth)).status_code == 401
+    job = {"Authorization": f"Bearer {create_job_token('lembretes')}"}
+    r = await client.post("/internal/lembretes", headers=job)
+    assert r.status_code == 200 and r.json() == {"enviados": 0}
+    other = {"Authorization": f"Bearer {create_job_token('outro')}"}
+    assert (await client.post("/internal/lembretes", headers=other)).status_code == 401
+    # o token do job não serve como login
+    assert decode_access_token(create_job_token("lembretes")) is None
+    assert "/internal/lembretes" not in (await client.get("/openapi.json")).json()["paths"]
 
 
 async def test_export_and_delete_account(client: httpx.AsyncClient, auth: dict[str, str]) -> None:

@@ -48,3 +48,28 @@ def hash_token(raw: str) -> str:
 def new_refresh_token() -> tuple[str, str]:
     raw = secrets.token_urlsafe(48)
     return raw, hash_token(raw)
+
+
+JOB_AUDIENCE = "oratio-jobs"
+
+
+def create_job_token(job: str, minutes: int = 5) -> str:
+    """Token curto para os jobs agendados chamarem a API (não serve como login de usuário)."""
+    now = datetime.now(UTC)
+    payload = {
+        "sub": f"job:{job}",
+        "aud": JOB_AUDIENCE,
+        "iat": now,
+        "exp": now + timedelta(minutes=minutes),
+    }
+    return jwt.encode(payload, get_settings().jwt_secret, algorithm="HS256")
+
+
+def verify_job_token(token: str, job: str) -> bool:
+    try:
+        data = jwt.decode(
+            token, get_settings().jwt_secret, algorithms=["HS256"], audience=JOB_AUDIENCE
+        )
+    except jwt.PyJWTError:
+        return False
+    return data.get("sub") == f"job:{job}"

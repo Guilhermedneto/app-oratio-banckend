@@ -1,20 +1,29 @@
-"""Job de lembretes (Render Cron, a cada 15 min). Uso: python -m app.jobs.send_push"""
+"""Job de lembretes (GitHub Actions, a cada 15 min). Uso: python -m app.jobs.send_push
 
-import asyncio
+Não acessa o banco: pede à API que envie os lembretes devidos. A API guarda em memória
+quem tem lembrete e só acorda o banco quando alguém tem lembrete na hora.
+Variáveis: API_URL (ex.: https://oratio-api.onrender.com) e JWT_SECRET (o mesmo da API).
+"""
 
-from app.core.db import SessionLocal, engine
-from app.integrations.webpush import WebPushSender
-from app.services.push import send_due_reminders
+import os
+import sys
+
+import httpx
+
+from app.core.security import create_job_token
 
 
 def main() -> None:
-    async def _go() -> None:
-        async with SessionLocal() as s:
-            n = await send_due_reminders(s, WebPushSender())
-        print(f"lembretes enviados: {n}")
-        await engine.dispose()
-
-    asyncio.run(_go())
+    api = os.environ.get("API_URL", "").rstrip("/")
+    if not api:
+        sys.exit("API_URL não definida")
+    r = httpx.post(
+        f"{api}/internal/lembretes",
+        headers={"Authorization": f"Bearer {create_job_token('lembretes')}"},
+        timeout=120,  # a API do plano gratuito pode estar hibernando
+    )
+    r.raise_for_status()
+    print(f"lembretes enviados: {r.json().get('enviados', 0)}")
 
 
 if __name__ == "__main__":
